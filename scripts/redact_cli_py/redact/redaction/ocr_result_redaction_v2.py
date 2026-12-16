@@ -32,6 +32,11 @@ class OcrResultRedactionV2:
                 refs.extend(self.find_mapped_refs(annot))
         self.redact_words(refs)
         self.redact_lines(refs)
+
+        # Prediction results can contain unredacted copies of the OCR text.
+        analyze_result = self.ocr_result["analyzeResult"]
+        analyze_result.pop("documentResults", None)
+        analyze_result.pop("keyValuePairs", None)
         # Set is faster than List in this case.
         self.redact_page_results(set(refs))
 
@@ -91,9 +96,10 @@ class OcrResultRedactionV2:
         def add_analyze_layer(elem: str) -> str:
             return elem.replace("#/", "#/analyzeResult/")
 
-        page_results = self.ocr_result["analyzeResult"]["pageResults"]
+        page_results = self.ocr_result["analyzeResult"].get("pageResults", [])
         for page_result in page_results:
-            tables: List[dict] = page_result["tables"]
+            page_result.pop("keyValuePairs", None)
+            tables: List[dict] = page_result.get("tables", [])
             for table in tables:
                 cells: List[dict] = table["cells"]
                 for cell in cells:
