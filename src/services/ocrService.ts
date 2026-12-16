@@ -9,8 +9,6 @@ import ServiceHelper from "./serviceHelper";
 import { strings } from "../common/strings";
 import { getAPIVersion } from "../common/utils";
 
-const formRecognizerHostname = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.(?:cognitiveservices\.azure\.(?:com|us|cn)|api\.cognitive\.(?:microsoft\.(?:com|us)|azure\.cn))$/;
-
 export enum OcrStatus {
     loadingFromAzureBlob = "loadingFromAzureBlob",
     runningOCR = "runningOCR",
@@ -93,14 +91,8 @@ export class OCRService {
 
     private fetchOcrUriResult = async (filePath: string, fileName: string, ocrFileName: string, mimeType: string) => {
         try {
-            const endpoint = new URL(this.project.apiUriBase);
-            if (endpoint.protocol !== "https:" || !formRecognizerHostname.test(endpoint.hostname) ||
-                endpoint.port || endpoint.username || endpoint.password ||
-                endpoint.pathname !== "/" || endpoint.search || endpoint.hash) {
-                throw new Error("OCR requires a valid Azure Form Recognizer HTTPS endpoint.");
-            }
-
-            const apiVersion = getAPIVersion(this.project?.apiVersion);
+            const endpoint = ServiceHelper.getFormRecognizerEndpoint(this.project.apiUriBase);
+            const apiVersion = encodeURIComponent(getAPIVersion(this.project.apiVersion));
             const analyzeUrl = new URL(`/formrecognizer/${apiVersion}/layout/analyze`, endpoint.origin);
             const apiKey = this.project.apiKey as string;
             let body: BodyInit;
@@ -124,16 +116,7 @@ export class OCRService {
                 apiKey,
             );
 
-            const operationLocation = response.headers.get("operation-location");
-            if (!operationLocation) {
-                throw new Error("The OCR response is missing the operation location.");
-            }
-            const operationUrl = new URL(operationLocation, analyzeUrl.href);
-            if (operationUrl.protocol !== "https:" || operationUrl.origin !== endpoint.origin ||
-                operationUrl.username || operationUrl.password) {
-                throw new Error("The OCR operation location must use the configured Form Recognizer origin.");
-            }
-
+            const operationUrl = ServiceHelper.getFormRecognizerOperationUrl(response, analyzeUrl);
             const data = await this.poll(
                 async () => {
                     const result = await ServiceHelper.fetchWithAutoRetry(operationUrl.href, { headers }, apiKey);

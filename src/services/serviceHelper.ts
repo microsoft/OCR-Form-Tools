@@ -8,6 +8,8 @@ import {interpolate, strings} from "../common/strings";
 import {delay} from "../common/utils";
 import {AppError, ErrorCode} from "../models/applicationState";
 
+const formRecognizerHostname = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.(?:cognitiveservices\.azure\.(?:com|us|cn)|api\.cognitive\.(?:microsoft\.(?:com|us)|azure\.cn))$/;
+
 export default class ServiceHelper {
     public static handleServiceError = (err: any) => {
         if (err && err.response) {
@@ -78,6 +80,29 @@ export default class ServiceHelper {
         apiKey?: string,
     ): AxiosPromise<T> =>
         ServiceHelper.sendRequestWithAutoRetry(() => axios.get(url, ServiceHelper.applyApiKey(config, apiKey)))
+
+    public static getFormRecognizerEndpoint(apiUriBase: string): URL {
+        const endpoint = new URL(apiUriBase);
+        if (endpoint.protocol !== "https:" || !formRecognizerHostname.test(endpoint.hostname) ||
+            endpoint.port || endpoint.username || endpoint.password ||
+            endpoint.pathname !== "/" || endpoint.search || endpoint.hash) {
+            throw new Error("A valid Azure Form Recognizer HTTPS endpoint is required.");
+        }
+        return endpoint;
+    }
+
+    public static getFormRecognizerOperationUrl(response: Response, requestUrl: URL): URL {
+        const operationLocation = response.headers.get("operation-location");
+        if (!operationLocation) {
+            throw new Error("The Form Recognizer response is missing the operation location.");
+        }
+        const operationUrl = new URL(operationLocation, requestUrl.href);
+        if (operationUrl.protocol !== "https:" || operationUrl.origin !== requestUrl.origin ||
+            operationUrl.username || operationUrl.password) {
+            throw new Error("The operation location must use the configured Form Recognizer origin.");
+        }
+        return operationUrl;
+    }
 
     public static fetchWithAutoRetry = (url: string, options: RequestInit, apiKey: string): Promise<Response> => {
         const headers = new Headers(options.headers);
