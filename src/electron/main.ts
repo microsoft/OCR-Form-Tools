@@ -56,7 +56,11 @@ async function createWindow() {
     registerContextMenu(mainWindow);
 
     const localFileSystem = new LocalFileSystem(mainWindow);
-    ipcMainProxy.registerProxy("LocalFileSystem", localFileSystem);
+    ipcMainProxy.registerProxy("LocalFileSystem", localFileSystem, [
+        "selectContainer", "isValidProjectConnection", "readText", "getFileType", "readBinary", "writeBinary",
+        "writeText", "deleteFile", "isFileExists", "listFiles", "listContainers", "createContainer",
+        "deleteContainer", "getAssets", "getAsset",
+    ]);
 }
 
 /**

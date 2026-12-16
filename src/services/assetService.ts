@@ -143,6 +143,7 @@ export class AssetService {
     public static async createAssetFromFilePath(filePath: string, fileName?: string, nodejsMode?: boolean): Promise<IAsset> {
         Guard.empty(filePath);
 
+        const localFilePath = filePath;
         const normalizedPath = filePath.toLowerCase();
 
         // If the path is not already prefixed with a protocol
@@ -167,7 +168,7 @@ export class AssetService {
             let corruptFileName;
             if (nodejsMode) {
                 try {
-                    checkFileType = await FileType.fromFile(normalizedPath);
+                    checkFileType = await FileType.fromFile(localFilePath);
                 } catch {
                     // do nothing
                 }

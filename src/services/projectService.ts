@@ -56,19 +56,23 @@ export default class ProjectService implements IProjectService {
     public async load(project: IProject, securityToken: ISecurityToken): Promise<IProject> {
         Guard.null(project);
 
+        let loadedProject: IProject;
         try {
-            const loadedProject = await decryptProject(project, securityToken);
-
-            // Ensure tags is always initialized to an array
-            if (!loadedProject.tags) {
-                loadedProject.tags = [];
-            }
-
-            return Promise.resolve({ ...loadedProject });
+            loadedProject = await decryptProject(project, securityToken);
         } catch (e) {
-            const error = new AppError(ErrorCode.ProjectInvalidSecurityToken, "Error decrypting project settings");
-            return Promise.reject(error);
+            throw new AppError(ErrorCode.ProjectInvalidSecurityToken, "Error decrypting project settings");
         }
+
+        this.validateLocalProjectName(loadedProject);
+        if (loadedProject.sourceConnection.providerType === "localFileSystemProxy") {
+            const storageProvider = StorageProviderFactory.createFromConnection(loadedProject.sourceConnection);
+            if (!await storageProvider.isValidProjectConnection()) {
+                throw new Error(interpolate(strings.connections.providers.local.invalidFolderMessage, { project: loadedProject }));
+            }
+        }
+
+        // Ensure tags is always initialized to an array.
+        return { ...loadedProject, tags: loadedProject.tags || [] };
     }
 
     /**
@@ -79,6 +83,7 @@ export default class ProjectService implements IProjectService {
     public async save(project: IProject, securityToken: ISecurityToken, saveTags?: boolean,
         updateTagsFromFiles?: boolean): Promise<IProject> {
         Guard.null(project);
+        this.validateLocalProjectName(project);
 
         project.version = packageJson.version;
 
@@ -114,6 +119,7 @@ export default class ProjectService implements IProjectService {
      */
     public async delete(project: IProject): Promise<void> {
         Guard.null(project);
+        this.validateLocalProjectName(project);
 
         const storageProvider = StorageProviderFactory.createFromConnection(project.sourceConnection);
 
@@ -131,6 +137,13 @@ export default class ProjectService implements IProjectService {
                 reason = strings.errors.projectDeleteError.message;
             }
             toast.error(reason, { autoClose: false });
+        }
+    }
+
+    private validateLocalProjectName(project: IProject): void {
+        if (project.sourceConnection?.providerType === "localFileSystemProxy"
+            && (typeof project.name !== "string" || !project.name.trim() || /[\\/:\0]/.test(project.name))) {
+            throw new AppError(ErrorCode.ProjectInvalidJson, strings.connections.providers.local.invalidProjectName);
         }
     }
 
