@@ -1226,7 +1226,7 @@ export default class PredictPage extends React.Component<IPredictPageProps, IPre
     private async loadProject(projectId: string) {
         const project = this.props.recentProjects.find((project) => project.id === projectId);
         if (project) {
-            await this.props.actions.loadProject(project);
+            await this.props.actions.loadRecentProject(projectId);
             this.props.appTitleActions.setTitle(project.name);
         }
     }

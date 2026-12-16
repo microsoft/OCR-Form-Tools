@@ -56,6 +56,7 @@ describe("Homepage Component", () => {
     beforeEach(async () => {
         const projectServiceMock = ProjectService as jest.Mocked<typeof ProjectService>;
         projectServiceMock.prototype.load = jest.fn((project) => Promise.resolve(project));
+        projectServiceMock.prototype.loadCachedProject = jest.fn((project) => Promise.resolve(project));
         projectServiceMock.prototype.delete = jest.fn(() => Promise.resolve());
 
         store = await createStore(recentProjects);
@@ -117,7 +118,7 @@ describe("Homepage Component", () => {
         const cloudFilePicker = wrapper.find(CloudFilePicker) as ReactWrapper<ICloudFilePickerProps>;
         cloudFilePicker.props().onSubmit(projectJson);
 
-        expect(openProjectSpy).toBeCalledWith(testProject);
+        expect(openProjectSpy).toBeCalledWith(testProject, undefined, undefined);
     });
 
     it("closes any open project and navigates to the new project screen", () => {

@@ -685,8 +685,8 @@ export const english: IAppStrings = {
         },
         projectInvalidSecurityToken: {
             title: "Error loading project file",
-            message: `The security token referenced by the project is invalid.
-                Verify that the security token for the project has been set correctly within your application settings`,
+            message: `Project credentials could not be authenticated. Check the project's security token.
+                For a project saved in the old format, create a new project using trusted credentials and the existing storage folder.`,
         },
         projectInvalidJson: {
             title: "Error parsing project file",

@@ -140,10 +140,12 @@ describe("Helper functions", () => {
             expect(encryptedProject).toEqual(doubleEncryptedProject);
         });
 
-        it("decrypt project does not attempt to decrypt already decrtyped data", async () => {
-            const decryptedProject = await decryptProject(testProject, securityToken);
+        it("rejects plaintext credentials when loading a project", async () => {
+            await expect(decryptProject(testProject, securityToken)).rejects.toThrow("Project credentials must be encrypted");
 
-            expect(decryptedProject).toEqual(testProject);
+            const encryptedProject = await encryptProject(testProject, securityToken);
+            encryptedProject.apiKey = "plaintext API key";
+            await expect(decryptProject(encryptedProject, securityToken)).rejects.toThrow("Project credentials must be encrypted");
         });
     });
 });

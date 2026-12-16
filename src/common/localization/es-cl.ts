@@ -687,7 +687,8 @@ export const spanish: IAppStrings = {
         },
         projectInvalidSecurityToken: {
             title: "Error al cargar el archivo de proyecto",
-            message: "Asegúrese de que el token de seguridad del proyecto existe.",
+            message: `No se pudieron autenticar las credenciales. Compruebe el token de seguridad del proyecto.
+                Si el proyecto usa el formato antiguo, cree un proyecto nuevo con credenciales de confianza y la carpeta de almacenamiento existente.`,
         },
         projectInvalidJson: {
             title: "Error al analizar el archivo de proyecto",

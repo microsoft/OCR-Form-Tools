@@ -11,6 +11,7 @@ import {
     IApplicationState,
     IAsset,
     IAssetMetadata,
+    IConnection,
     IProject,
     ITag,
     ISecurityToken,
@@ -28,14 +29,14 @@ import { toast } from 'react-toastify';
 import { strings, interpolate } from "../../common/strings";
 import clone from "rfdc";
 import _ from "lodash";
-import { decryptProject } from "../../common/utils";
 import { constants } from "../../common/constants";
 
 /**
  * Actions to be performed in relation to projects
  */
 export default interface IProjectActions {
-    loadProject(project: IProject, token?: {}): Promise<IProject>;
+    loadProject(project: IProject, token?: {}, cachedConnection?: IConnection): Promise<IProject>;
+    loadRecentProject(projectId: string): Promise<IProject>;
     saveProject(project: IProject, saveTags?: boolean, updateTagsFromFiles?: boolean): Promise<IProject>;
     deleteProject(project: IProject): Promise<void>;
     closeProject(): void;
@@ -54,47 +55,64 @@ export default interface IProjectActions {
 }
 
 /**
- * Dispatches Load Project action and resolves with IProject
- * @param project - Project to load
+ * Authenticates a project file before activating it.
+ * @param cachedConnection The locally configured connection used to reopen this file
  */
-export function loadProject(project: IProject, sharedToken?: ISecurityToken):
+export function loadProject(project: IProject, sharedToken?: ISecurityToken, cachedConnection?: IConnection):
     (dispatch: Dispatch, getState: () => IApplicationState) => Promise<IProject> {
     return async (dispatch: Dispatch, getState: () => IApplicationState) => {
         const appState = getState();
         const projectService = new ProjectService();
 
-        let projectToken: ISecurityToken;
-        // Lookup security token used to decrypt project settings
-        if (sharedToken) {
-            projectToken = sharedToken;
-            const existingToken = appState.appSettings.securityTokens.find((token) => token.name === projectToken.name);
-
-            if (!existingToken) {
-                // if we do not have project sharedToken, we need update security tokens in appState
-                dispatch(saveAppSettingsAction({
-                    securityTokens: [
-                        ...appState.appSettings.securityTokens,
-                        sharedToken
-                    ]
-                }));
-            } else if (existingToken.key !== sharedToken.key) {
-                const reason = interpolate(strings.shareProject.errors.tokenNameExist, { sharedTokenName: sharedToken.name })
-                toast.error(reason, { autoClose: false, closeOnClick: false });
-                return null;
-            }
-        } else {
-            projectToken = appState.appSettings.securityTokens.find((token) => token.name === project.securityToken);
-        }
+        const projectToken = sharedToken ||
+            appState.appSettings.securityTokens.find((token) => token.name === project.securityToken);
 
         if (!projectToken) {
             throw new AppError(ErrorCode.SecurityTokenNotFound, "Security Token Not Found");
         }
         const loadedProject = await projectService.load(project, projectToken);
-        await ProjectService.checkAndUpdateSchema(loadedProject);
-        const schemaUpdatedProject = await AssetService.checkAndUpdateSchema(loadedProject);
-        dispatch(loadProjectAction(schemaUpdatedProject));
-        return schemaUpdatedProject;
+        if (sharedToken) {
+            const tokens = getState().appSettings.securityTokens;
+            const existingToken = tokens.find((token) => token.name === sharedToken.name);
+            if (existingToken && existingToken.key !== sharedToken.key) {
+                const reason = interpolate(strings.shareProject.errors.tokenNameExist, { sharedTokenName: sharedToken.name })
+                toast.error(reason, { autoClose: false, closeOnClick: false });
+                return null;
+            }
+            if (!existingToken) {
+                dispatch(saveAppSettingsAction({ securityTokens: [...tokens, sharedToken] }));
+            }
+        }
+        if (cachedConnection) {
+            loadedProject.sourceConnection = cachedConnection;
+        }
+        return activateProject(loadedProject, dispatch);
     };
+}
+
+export function loadRecentProject(projectId: string):
+    (dispatch: Dispatch, getState: () => IApplicationState) => Promise<IProject> {
+    return async (dispatch, getState) => {
+        const appState = getState();
+        const project = appState.recentProjects.find((recent) => recent.id === projectId);
+        if (!project) {
+            throw new Error("Recent project not found");
+        }
+        const token = appState.appSettings.securityTokens.find((item) => item.name === project.securityToken);
+        if (!token) {
+            throw new AppError(ErrorCode.SecurityTokenNotFound, "Security Token Not Found");
+        }
+        const projectService = new ProjectService();
+        const loadedProject = await projectService.loadCachedProject(project, token);
+        return activateProject(loadedProject, dispatch);
+    };
+}
+
+async function activateProject(project: IProject, dispatch: Dispatch): Promise<IProject> {
+    await ProjectService.checkAndUpdateSchema(project);
+    const updatedProject = await AssetService.checkAndUpdateSchema(project);
+    dispatch(loadProjectAction(updatedProject));
+    return updatedProject;
 }
 
 /**
@@ -121,8 +139,9 @@ export function saveProject(project: IProject, saveTags?: boolean, updateTagsFro
 
         const projectToken = findMatchToken(appState.appSettings.securityTokens, project);
         const savedProject = await projectService.save(project, projectToken, saveTags, updateTagsFromFiles);
+        const loadedProject = await projectService.load(savedProject, projectToken);
         dispatch(saveProjectAction(savedProject));
-        dispatch(loadProjectAction(await decryptProject(savedProject, projectToken)));
+        dispatch(loadProjectAction(loadedProject));
         return savedProject;
     };
 }
@@ -167,7 +186,10 @@ export function deleteProject(project: IProject)
             throw new AppError(ErrorCode.SecurityTokenNotFound, interpolate(strings.errors.projectDeleteErrorSecurityTokenNotFound.message, { project }));
         }
 
-        const decryptedProject = await projectService.load(project, projectToken);
+        const isCachedProject = appState.currentProject === project || appState.recentProjects.includes(project);
+        const decryptedProject = isCachedProject
+            ? await projectService.loadCachedProject(project, projectToken)
+            : await projectService.load(project, projectToken);
         await projectService.delete(decryptedProject);
         dispatch(deleteProjectAction(decryptedProject));
     };

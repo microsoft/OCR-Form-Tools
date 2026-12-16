@@ -66,9 +66,19 @@ export default class ProjectService implements IProjectService {
 
             return Promise.resolve({ ...loadedProject });
         } catch (e) {
-            const error = new AppError(ErrorCode.ProjectInvalidSecurityToken, "Error decrypting project settings");
+            const error = new AppError(
+                ErrorCode.ProjectInvalidSecurityToken, strings.errors.projectInvalidSecurityToken.message);
             return Promise.reject(error);
         }
+    }
+
+    /** Restores a project from the application's own state, which stores decrypted settings. */
+    public async loadCachedProject(project: IProject, securityToken: ISecurityToken): Promise<IProject> {
+        const options = project.sourceConnection.providerOptions;
+        if (options?.encrypted !== undefined || (project.apiKey && typeof project.apiKey === "object")) {
+            return this.load(project, securityToken);
+        }
+        return { ...project, tags: project.tags || [] };
     }
 
     /**
