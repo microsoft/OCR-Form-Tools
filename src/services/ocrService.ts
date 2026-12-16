@@ -9,6 +9,8 @@ import ServiceHelper from "./serviceHelper";
 import { strings } from "../common/strings";
 import { getAPIVersion } from "../common/utils";
 
+const formRecognizerHostname = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.(?:cognitiveservices\.azure\.(?:com|us|cn)|api\.cognitive\.(?:microsoft\.(?:com|us)|azure\.cn))$/;
+
 export enum OcrStatus {
     loadingFromAzureBlob = "loadingFromAzureBlob",
     runningOCR = "runningOCR",
@@ -91,8 +93,18 @@ export class OCRService {
 
     private fetchOcrUriResult = async (filePath: string, fileName: string, ocrFileName: string, mimeType: string) => {
         try {
-            let body;
-            let headers;
+            const endpoint = new URL(this.project.apiUriBase);
+            if (endpoint.protocol !== "https:" || !formRecognizerHostname.test(endpoint.hostname) ||
+                endpoint.port || endpoint.username || endpoint.password ||
+                endpoint.pathname !== "/" || endpoint.search || endpoint.hash) {
+                throw new Error("OCR requires a valid Azure Form Recognizer HTTPS endpoint.");
+            }
+
+            const apiVersion = getAPIVersion(this.project?.apiVersion);
+            const analyzeUrl = new URL(`/formrecognizer/${apiVersion}/layout/analyze`, endpoint.origin);
+            const apiKey = this.project.apiKey as string;
+            let body: BodyInit;
+            let headers: HeadersInit;
             if (filePath.startsWith("file:")) {
                 const bodyAndType = await Promise.all(
                     [
@@ -103,31 +115,40 @@ export class OCRService {
                 body = bodyAndType[0];
                 headers = { "Content-Type": mimeType, "cache-control": "no-cache" };
             } else {
-                body = { url: filePath };
+                body = JSON.stringify({ url: filePath });
                 headers = { "Content-Type": "application/json" };
             }
-            const apiVersion = getAPIVersion(this.project?.apiVersion);
-            const response = await ServiceHelper.postWithAutoRetry(
-                this.project.apiUriBase + `/formrecognizer/${apiVersion}/layout/analyze`,
-                body,
-                { headers },
-                this.project.apiKey as string,
+            const response = await ServiceHelper.fetchWithAutoRetry(
+                analyzeUrl.href,
+                { method: "POST", body, headers },
+                apiKey,
             );
 
-            const operationLocation = response.headers["operation-location"];
-            return this.poll(
-                () => ServiceHelper.getWithAutoRetry(operationLocation, { headers }, this.project.apiKey as string),
-                120000,
-                1500).then(async (data) => {
-                    await this.save(ocrFileName, data);
-                    return data;
-                });
-        } catch (error) {
-            if (error?.toJSON()?.message === "Network Error" || error.response.status === 400) {
-                throw new Error(strings.errors.getOcrError.message);
-            } else {
-                throw new Error(error);
+            const operationLocation = response.headers.get("operation-location");
+            if (!operationLocation) {
+                throw new Error("The OCR response is missing the operation location.");
             }
+            const operationUrl = new URL(operationLocation, analyzeUrl.href);
+            if (operationUrl.protocol !== "https:" || operationUrl.origin !== endpoint.origin ||
+                operationUrl.username || operationUrl.password) {
+                throw new Error("The OCR operation location must use the configured Form Recognizer origin.");
+            }
+
+            const data = await this.poll(
+                async () => {
+                    const result = await ServiceHelper.fetchWithAutoRetry(operationUrl.href, { headers }, apiKey);
+                    return result.json();
+                },
+                120000,
+                1500,
+            );
+            await this.save(ocrFileName, data);
+            return data;
+        } catch (error) {
+            if (error?.message === "Network Error" || error?.response?.status === 400) {
+                throw new Error(strings.errors.getOcrError.message);
+            }
+            throw error;
         }
     }
 
@@ -149,15 +170,14 @@ export class OCRService {
      * @param timeout - timeout
      * @param interval - interval
      */
-    private poll = (func, timeout, interval): Promise<any> => {
+    private poll = (func: () => Promise<any>, timeout: number, interval: number): Promise<any> => {
         const endTime = Number(new Date()) + (timeout || 10000);
         interval = interval || 100;
 
         const checkSucceeded = (resolve, reject) => {
-            const ajax = func();
-            ajax.then((response) => {
-                if (response.data.status.toLowerCase() === constants.statusCodeSucceeded) {
-                    resolve(response.data);
+            func().then((data) => {
+                if (data.status.toLowerCase() === constants.statusCodeSucceeded) {
+                    resolve(data);
                 } else if (Number(new Date()) < endTime) {
                     // If the request isn't succeeded and the timeout hasn't elapsed, go again
                     setTimeout(checkSucceeded, interval, resolve, reject);
@@ -165,7 +185,7 @@ export class OCRService {
                     // Didn't succeeded after too much time, reject
                     reject(new Error("Timed out for getting Layout results"));
                 }
-            });
+            }).catch(reject);
         };
 
         return new Promise(checkSucceeded);

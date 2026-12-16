@@ -79,6 +79,27 @@ export default class ServiceHelper {
     ): AxiosPromise<T> =>
         ServiceHelper.sendRequestWithAutoRetry(() => axios.get(url, ServiceHelper.applyApiKey(config, apiKey)))
 
+    public static fetchWithAutoRetry = (url: string, options: RequestInit, apiKey: string): Promise<Response> => {
+        const headers = new Headers(options.headers);
+        if (apiKey) {
+            headers.set(constants.apiKeyHeader, apiKey);
+        }
+
+        return ServiceHelper.sendRequestWithAutoRetry(async () => {
+            // Never forward credentials or the request body to a redirect target.
+            const response = await fetch(url, { ...options, headers, redirect: "error" }).catch(() => {
+                throw new Error("Network Error");
+            });
+            if (!response.ok) {
+                const data = await response.json().catch(() => undefined);
+                throw Object.assign(new Error(`Request failed with status code ${response.status}`), {
+                    response: { status: response.status, data },
+                });
+            }
+            return response;
+        });
+    }
+
     private static applyApiKey = (config?: AxiosRequestConfig, apiKey?: string) => ({
         ...config,
         headers: {
@@ -87,7 +108,7 @@ export default class ServiceHelper {
         },
     })
 
-    private static sendRequestWithAutoRetry = async <T>(request: () => AxiosPromise<T>) => {
+    private static sendRequestWithAutoRetry = async <T>(request: () => Promise<T>) => {
         let currentRetry = 0;
         while (true) {
             try {
