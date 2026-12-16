@@ -5,7 +5,9 @@ import React from "react";
 import { toast } from "react-toastify";
 import { Modal, ModalBody, ModalFooter, ModalHeader, InputGroup, Input } from "reactstrap";
 import { strings, interpolate } from "../../../../common/strings";
-import { IConnection, StorageType, ErrorCode, AppError, ISecurityToken } from "../../../../models/applicationState";
+import { IConnection, StorageType, ErrorCode, AppError, ISharedProjectInfo } from "../../../../models/applicationState";
+import { constants } from "../../../../common/constants";
+import { getSasFolderString } from "../../../../common/utils";
 import { StorageProviderFactory } from "../../../../providers/storage/storageProviderFactory";
 import CondensedList, { ListItem } from "../condensedList/condensedList";
 import "./cloudFilePicker.scss"
@@ -15,21 +17,15 @@ import { getPrimaryGreenTheme, getPrimaryGreyTheme } from "../../../../common/th
 /**
  * Properties for Cloud File Picker
  * @member connections - Array of connections to choose from
- * @member onSubmit - Function to call with contents of selected file
+ * @member onSubmit - Function to call with contents of selected file and any validated share details
  * @member onCancel - Optional function to call on modal closed
  * @member fileExtension - Filter on files with extension
  */
 export interface ICloudFilePickerProps {
     connections: IConnection[];
-    onSubmit: (content: string, token?: {}) => void;
+    onSubmit: (content: string, sharedProject?: ISharedProjectInfo) => void;
     onCancel?: () => void;
     fileExtension?: string;
-}
-
-interface ISharedStringData {
-    sasFolder: string;
-    token: ISecurityToken;
-    projectName: string;
 }
 
 /**
@@ -52,7 +48,6 @@ export interface ICloudFilePickerState {
     backDisabled: boolean;
     pastedUri: string;
     pasting: boolean;
-    sharedStringData: ISharedStringData;
 }
 
 /**
@@ -173,7 +168,6 @@ export class CloudFilePicker extends React.Component<ICloudFilePickerProps, IClo
             backDisabled: true,
             pastedUri: "",
             pasting: false,
-            sharedStringData: null,
         };
     }
 
@@ -183,39 +177,52 @@ export class CloudFilePicker extends React.Component<ICloudFilePickerProps, IClo
             const content = await storageProvider.readText(this.state.selectedFile);
             this.props.onSubmit(content);
         } else if (this.state.pastedUri) {
-            const sharedConnection = this.getSharedProjectConnectionInfo();
-            if (sharedConnection) {
-                const storageProvider = StorageProviderFactory.createFromConnection(sharedConnection.connection);
-                const content = await storageProvider.readText(sharedConnection.projectName + ".fott");
-                this.props.onSubmit(content, sharedConnection.token);
+            const sharedProject = this.getSharedUriParams(this.state.pastedUri);
+            if (!sharedProject) {
+                return;
             }
-        }
-    }
 
-    private getSharedProjectConnectionInfo() {
-        if (this.getSharedUriParams(this.state.pastedUri)) {
-            const { token, sasFolder, projectName } = this.getSharedUriParams(this.state.pastedUri);
-            const connection = this.getSharedConnection(this.props.connections, sasFolder);
-            if (connection) {
-                return { token, projectName, connection };
+            const connection = this.getSharedConnection(this.props.connections, sharedProject.sasFolder);
+            if (!connection) {
+                return;
             }
+
+            const storageProvider = StorageProviderFactory.createFromConnection(connection);
+            const content = await storageProvider.readText(`${sharedProject.projectName}${constants.projectFileExtension}`);
+            this.props.onSubmit(content, sharedProject);
         }
-        return null
     }
 
     private getSharedConnection(connections: IConnection[], sasFolder: string) {
-        const connection: IConnection = connections?.find(({ providerOptions }) => providerOptions["sas"]?.includes(sasFolder));
+        const connection = connections?.find(({ providerType, providerOptions }) => {
+            const sas = providerOptions?.["sas"];
+            return providerType === "azureBlobStorage" && typeof sas === "string" && getSasFolderString(sas) === sasFolder;
+        });
         if (connection) {
             return connection;
         }
         toast.error(strings.shareProject.errors.connectionNotFound);
-        return null
+        return null;
     }
 
-    private getSharedUriParams(sharedString: string) {
+    private getSharedUriParams(sharedString: string): ISharedProjectInfo | null {
         try {
-            return JSON.parse(window.atob(sharedString));
-        } catch (error) {
+            const data = JSON.parse(window.atob(sharedString));
+            if (!data || typeof data !== "object" || Array.isArray(data)) {
+                throw new Error("Expected a shared project object");
+            }
+
+            const { sasFolder, projectName, token } = data;
+            if (typeof sasFolder !== "string" || !sasFolder.trim() ||
+                typeof projectName !== "string" || !projectName.trim() || /[\\/:*?"<>|\r\n]/.test(projectName) ||
+                !token || typeof token !== "object" || Array.isArray(token) ||
+                typeof token.name !== "string" || !token.name.trim() || typeof token.key !== "string" ||
+                ![16, 24, 32].includes(window.atob(token.key).length)) {
+                throw new Error("Invalid shared project fields");
+            }
+
+            return { sasFolder, projectName, token: { name: token.name, key: token.key } };
+        } catch {
             toast.error(strings.shareProject.errors.cannotDecodeString);
             return null;
         }
