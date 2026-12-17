@@ -22,7 +22,7 @@ interface IHomeProjectViewProps {
     onProjectFileUpload(e, project): void;
     onProjectFileUploadError(e, error: any): void;
     onOpenCloudProjectClick(): void;
-    loadSelectedProject(project: IProject, sharedToken?: {}): void;
+    loadSelectedProject(project: IProject): void;
     freshLoadSelectedProject(project: IProject): void;
     deleteProject(project: IProject): void;
 }

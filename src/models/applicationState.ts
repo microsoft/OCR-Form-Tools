@@ -328,6 +328,12 @@ export interface ISecurityToken {
     key: string,
 }
 
+export interface ISharedProjectInfo {
+    sasFolder: string;
+    projectName: string;
+    token: ISecurityToken;
+}
+
 export interface IField {
     fieldKey: string;
     fieldType: FieldType;

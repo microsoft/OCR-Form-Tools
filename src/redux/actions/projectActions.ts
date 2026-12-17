@@ -14,6 +14,7 @@ import {
     IProject,
     ITag,
     ISecurityToken,
+    ISharedProjectInfo,
     FieldType,
     FieldFormat,
     ITableConfigItem,
@@ -28,14 +29,14 @@ import { toast } from 'react-toastify';
 import { strings, interpolate } from "../../common/strings";
 import clone from "rfdc";
 import _ from "lodash";
-import { decryptProject } from "../../common/utils";
+import { decryptProject, getSasFolderString } from "../../common/utils";
 import { constants } from "../../common/constants";
 
 /**
  * Actions to be performed in relation to projects
  */
 export default interface IProjectActions {
-    loadProject(project: IProject, token?: {}): Promise<IProject>;
+    loadProject(project: IProject, sharedProject?: ISharedProjectInfo): Promise<IProject>;
     saveProject(project: IProject, saveTags?: boolean, updateTagsFromFiles?: boolean): Promise<IProject>;
     deleteProject(project: IProject): Promise<void>;
     closeProject(): void;
@@ -53,45 +54,69 @@ export default interface IProjectActions {
     reconfigureTableTag?(project: IProject, originalTagName: string, tagName: string, tagType: FieldType, tagFormat: FieldFormat, visualizationHint: TableVisualizationHint, deletedColumns: ITableConfigItem[], deletedRows: ITableConfigItem[], newRows: ITableConfigItem[], newColumns: ITableConfigItem[]): Promise<IAssetMetadata[]>;
 }
 
+function warnIfSharedTokenConflicts(existingToken: ISecurityToken, sharedToken: ISecurityToken): boolean {
+    if (!existingToken || !sharedToken || existingToken.key === sharedToken.key) {
+        return false;
+    }
+    const reason = interpolate(strings.shareProject.errors.tokenNameExist, { sharedTokenName: sharedToken.name });
+    toast.error(reason, { autoClose: false, closeOnClick: false });
+    return true;
+}
+
 /**
  * Dispatches Load Project action and resolves with IProject
  * @param project - Project to load
  */
-export function loadProject(project: IProject, sharedToken?: ISecurityToken):
+export function loadProject(project: IProject, sharedProject?: ISharedProjectInfo):
     (dispatch: Dispatch, getState: () => IApplicationState) => Promise<IProject> {
     return async (dispatch: Dispatch, getState: () => IApplicationState) => {
-        const appState = getState();
         const projectService = new ProjectService();
+        const sharedToken = sharedProject?.token;
 
-        let projectToken: ISecurityToken;
-        // Lookup security token used to decrypt project settings
-        if (sharedToken) {
-            projectToken = sharedToken;
-            const existingToken = appState.appSettings.securityTokens.find((token) => token.name === projectToken.name);
-
-            if (!existingToken) {
-                // if we do not have project sharedToken, we need update security tokens in appState
-                dispatch(saveAppSettingsAction({
-                    securityTokens: [
-                        ...appState.appSettings.securityTokens,
-                        sharedToken
-                    ]
-                }));
-            } else if (existingToken.key !== sharedToken.key) {
-                const reason = interpolate(strings.shareProject.errors.tokenNameExist, { sharedTokenName: sharedToken.name })
-                toast.error(reason, { autoClose: false, closeOnClick: false });
-                return null;
-            }
-        } else {
-            projectToken = appState.appSettings.securityTokens.find((token) => token.name === project.securityToken);
+        // Require encrypted settings so loading the project actually verifies the supplied key.
+        if (sharedProject && (!sharedToken || project.name !== sharedProject.projectName ||
+            project.securityToken !== sharedToken.name || project.sourceConnection?.providerType !== "azureBlobStorage" ||
+            typeof project.sourceConnection.providerOptions?.encrypted !== "string" ||
+            !project.sourceConnection.providerOptions.encrypted)) {
+            throw new AppError(ErrorCode.ProjectInvalidSecurityToken, "Shared token does not match the project");
         }
 
+        const storedToken = getState().appSettings.securityTokens.find((token) => token.name === project.securityToken);
+        if (warnIfSharedTokenConflicts(storedToken, sharedToken)) {
+            return null;
+        }
+
+        const projectToken = sharedToken ?? storedToken;
         if (!projectToken) {
             throw new AppError(ErrorCode.SecurityTokenNotFound, "Security Token Not Found");
         }
+
         const loadedProject = await projectService.load(project, projectToken);
+        if (sharedProject) {
+            const sas = loadedProject.sourceConnection.providerOptions?.["sas"];
+            if (typeof sas !== "string" || getSasFolderString(sas) !== sharedProject.sasFolder) {
+                throw new AppError(ErrorCode.ProjectInvalidSecurityToken, "Shared token does not match the storage connection");
+            }
+        }
+
         await ProjectService.checkAndUpdateSchema(loadedProject);
         const schemaUpdatedProject = await AssetService.checkAndUpdateSchema(loadedProject);
+
+        if (sharedToken) {
+            // Check again after loading in case another import saved this token.
+            const appSettings = getState().appSettings;
+            const existingToken = appSettings.securityTokens.find((token) => token.name === project.securityToken);
+            if (warnIfSharedTokenConflicts(existingToken, sharedToken)) {
+                return null;
+            }
+            if (!existingToken) {
+                dispatch(saveAppSettingsAction({
+                    ...appSettings,
+                    securityTokens: [...appSettings.securityTokens, { name: project.securityToken, key: sharedToken.key }],
+                }));
+            }
+        }
+
         dispatch(loadProjectAction(schemaUpdatedProject));
         return schemaUpdatedProject;
     };

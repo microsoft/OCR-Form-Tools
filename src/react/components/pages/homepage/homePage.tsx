@@ -22,7 +22,7 @@ import RecentProjectItem from "./recentProjectItem";
 import {constants} from "../../../../common/constants";
 import {
     IApplicationState, IConnection, IProject,
-    ErrorCode, AppError, IAppSettings,
+    ErrorCode, AppError, IAppSettings, ISharedProjectInfo,
 } from "../../../../models/applicationState";
 import {StorageProviderFactory} from "../../../../providers/storage/storageProviderFactory";
 import {decryptProject, fillTagsColor} from "../../../../common/utils";
@@ -219,9 +219,9 @@ export default class HomePage extends React.Component<IHomePageProps, IHomePageS
         this.cloudFilePickerRef.current.open();
     }
 
-    private loadSelectedProject = async (project: IProject, sharedToken?: {}) => {
+    private loadSelectedProject = async (project: IProject, sharedProject?: ISharedProjectInfo) => {
         try {
-            const loadedProject = await this.props.actions.loadProject(project, sharedToken);
+            const loadedProject = await this.props.actions.loadProject(project, sharedProject);
             if (loadedProject !== null) {
                 this.props.history.push(`/projects/${project.id}/edit`);
             }
@@ -318,12 +318,12 @@ export default class HomePage extends React.Component<IHomePageProps, IHomePageS
         }
     }
 
-    private onCloudPickerClick = (content, sharedToken?) => {
+    private onCloudPickerClick = (content: string, sharedProject?: ISharedProjectInfo) => {
         const project = JSON.parse(content);
         if (project?.sourceConnection?.providerType === "localFileSystemProxy") {
             toast.error(strings.connections.providers.local.cloudProjectRequiresCloudStorage);
             return;
         }
-        this.loadSelectedProject(fillTagsColor(project), sharedToken);
+        this.loadSelectedProject(fillTagsColor(project), sharedProject);
     }
 }
