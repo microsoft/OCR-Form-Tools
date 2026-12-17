@@ -3,7 +3,10 @@
 
 import Guard from "./guard";
 
-const ALGO = "AES-CBC";
+const ALGO = "AES-GCM";
+const ENCRYPTION_VERSION = 1;
+const IV_LENGTH = 12;
+const TAG_LENGTH = 128;
 
 /**
  * Generates a random base64 encoded key to be used for encryption
@@ -18,24 +21,28 @@ export function generateKey(): string {
  * Encrypts the specified message with the provided key
  * @param message The message to encrypt
  * @param secret The base64 encoded secret
+ * @param context The associated data to authenticate with the ciphertext
  */
-export async function encrypt(message: string, secret: string): Promise<string> {
+export async function encrypt(message: string, secret: string, context = ""): Promise<string> {
     Guard.empty(message);
     Guard.empty(secret);
 
     try {
         const secretBytes = decodeBase64(secret);
-        const iv = crypto.getRandomValues(new Uint8Array(16));
+        const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH));
         const key = await importKey(secretBytes);
         const data = encodeUtf8(message);
         const encrypted = await crypto.subtle.encrypt(
             {
                 name: ALGO,
                 iv,
+                additionalData: encodeUtf8(context),
+                tagLength: TAG_LENGTH,
             },
             key,
             data);
         const json = {
+            version: ENCRYPTION_VERSION,
             ciphertext: encodeHex(encrypted),
             iv: encodeHex(iv.buffer),
         };
@@ -47,22 +54,23 @@ export async function encrypt(message: string, secret: string): Promise<string> 
 }
 
 /**
- * Encryptes a javascript object with the specified key
+ * Encrypts a JavaScript object with the specified key
  * @param message - The javascript object to encrypt
  * @param secret - The secret to encrypt the message
  */
-export async function encryptObject(message: any, secret: string) {
+export async function encryptObject(message: any, secret: string, context = "") {
     Guard.null(message);
 
-    return await encrypt(JSON.stringify(message), secret);
+    return await encrypt(JSON.stringify(message), secret, context);
 }
 
 /**
  * Decrypts the specified message with the provided key
  * @param encodedMessage The base64 encoded encrypted data
  * @param secret The base64 encoded secret
+ * @param context The associated data used during encryption
  */
-export async function decrypt(encodedMessage: string, secret: string) {
+export async function decrypt(encodedMessage: string, secret: string, context = "") {
     Guard.empty(encodedMessage);
     Guard.empty(secret);
 
@@ -70,13 +78,21 @@ export async function decrypt(encodedMessage: string, secret: string) {
         const secretBytes = decodeBase64(secret);
         const json = decodeUtf8(decodeBase64(encodedMessage));
         const params = JSON.parse(json);
+        if (params?.version !== ENCRYPTION_VERSION) {
+            throw new Error("Unsupported encrypted data format");
+        }
         const iv = decodeHex(params.iv);
         const data = decodeHex(params.ciphertext);
+        if (iv.byteLength !== IV_LENGTH || data.byteLength < TAG_LENGTH / 8) {
+            throw new Error("Invalid encrypted data");
+        }
         const key = await importKey(secretBytes);
         const decrypted = await crypto.subtle.decrypt(
             {
                 name: ALGO,
-                iv: iv.slice(0, 16),
+                iv,
+                additionalData: encodeUtf8(context),
+                tagLength: TAG_LENGTH,
             },
             key,
             data);
@@ -91,8 +107,8 @@ export async function decrypt(encodedMessage: string, secret: string) {
  * @param message - The encrypted base64 encded message
  * @param secret - The secret to decrypt the message
  */
-export async function decryptObject<T = any>(encodedMessage: string, secret: string) {
-    const json = await decrypt(encodedMessage, secret);
+export async function decryptObject<T = any>(encodedMessage: string, secret: string, context = "") {
+    const json = await decrypt(encodedMessage, secret, context);
     return JSON.parse(json) as T;
 }
 
@@ -151,6 +167,9 @@ function encodeHex(buffer: ArrayBuffer) {
 }
 
 function decodeHex(hex: string) {
+    if (typeof hex !== "string" || hex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(hex)) {
+        throw new Error("Invalid hex encoding");
+    }
     const len = hex.length / 2;
     const bytes = new Uint8Array(len);
     for (let i = 0; i < len; i++) {

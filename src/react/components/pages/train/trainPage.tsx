@@ -37,7 +37,6 @@ export interface ITrainPageProps extends RouteComponentProps, React.Props<TrainP
     project: IProject;
     actions: IProjectActions;
     applicationActions: IApplicationActions;
-    recentProjects: IProject[];
     appTitleActions: IAppTitleActions;
 }
 
@@ -67,7 +66,6 @@ function mapStateToProps(state: IApplicationState) {
         appSettings: state.appSettings,
         project: state.currentProject,
         connections: state.connections,
-        recentProjects: state.recentProjects,
     };
 }
 
@@ -104,8 +102,7 @@ export default class TrainPage extends React.Component<ITrainPageProps, ITrainPa
     public async componentDidMount() {
         const projectId = this.props.match.params["projectId"];
         if (projectId) {
-            const project = {...this.props.recentProjects.find((project) => project.id === projectId)};
-            await this.props.actions.loadProject(project);
+            const project = await this.props.actions.loadRecentProject(projectId);
 
             this.props.appTitleActions.setTitle(project.name);
 

@@ -172,7 +172,7 @@ export default class ProjectSettingsPage extends React.Component<IProjectSetting
         const projectToLoad = this.props.recentProjects.find((project) => project.id === projectId);
         if (projectToLoad) {
             await this.props.applicationActions.ensureSecurityToken(projectToLoad);
-            await this.props.projectActions.loadProject(projectToLoad);
+            await this.props.projectActions.loadRecentProject(projectId);
         } else {
             throw Error("There might be something wrong. We cannot find any project given the project ID.");
         }

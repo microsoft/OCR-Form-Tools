@@ -91,15 +91,16 @@ export function normalizeSlashes(path: string): string {
  * @param securityToken The security token used to encrypt the project
  */
 export async function encryptProject(project: IProject, securityToken: ISecurityToken) {
+    const context = projectEncryptionContext(project);
     const encrypted: IProject = {
         ...project,
         sourceConnection: { ...project.sourceConnection },
     };
 
     encrypted.sourceConnection.providerOptions =
-        await encryptProviderOptions(project.sourceConnection.providerOptions, securityToken.key);
+        await encryptProviderOptions(project.sourceConnection.providerOptions, securityToken.key, context.providerOptions);
 
-    encrypted.apiKey = await encryptString(project.apiKey, securityToken.key);
+    encrypted.apiKey = await encryptString(project.apiKey, securityToken.key, context.apiKey);
 
     return encrypted;
 }
@@ -110,66 +111,66 @@ export async function encryptProject(project: IProject, securityToken: ISecurity
  * @param securityToken The security token used to decrypt the project
  */
 export async function decryptProject(project: IProject, securityToken: ISecurityToken) {
+    const context = projectEncryptionContext(project);
     const decrypted: IProject = {
         ...project,
         sourceConnection: { ...project.sourceConnection },
     };
 
-    decrypted.sourceConnection.providerOptions =
-        await decryptProviderOptions(decrypted.sourceConnection.providerOptions, securityToken.key);
-
-    decrypted.apiKey = await decryptString(project.apiKey, securityToken.key);
+    const providerOptions = requireEncryptedValue(project.sourceConnection.providerOptions);
+    decrypted.sourceConnection.providerOptions = await decryptObject<IProviderOptions>(
+        providerOptions, securityToken.key, context.providerOptions);
+    decrypted.apiKey = project.apiKey === undefined
+        ? undefined
+        : await decrypt(requireEncryptedValue(project.apiKey), securityToken.key, context.apiKey);
 
     return decrypted;
 }
 
-async function encryptProviderOptions(providerOptions: IProviderOptions | ISecureString, secret: string) {
-    if (!providerOptions) {
-        return null;
-    }
-
-    if (providerOptions.encrypted) {
-        return providerOptions as ISecureString;
-    }
-
+function projectEncryptionContext(project: IProject) {
     return {
-        encrypted: await encryptObject(providerOptions, secret),
-    } as ISecureString;
+        providerOptions: JSON.stringify(["fott:providerOptions", project.id, project.sourceConnection.providerType]),
+        apiKey: JSON.stringify(["fott:apiKey", project.id, project.apiUriBase]),
+    };
 }
 
-async function decryptProviderOptions<T = IProviderOptions>(
-    providerOptions: IProviderOptions | ISecureString,
-    secret: string) {
-    const secureString = providerOptions as ISecureString;
-    if (!(secureString && secureString.encrypted)) {
-        return providerOptions as T;
+async function encryptProviderOptions(
+    providerOptions: IProviderOptions | ISecureString, secret: string, context: string): Promise<ISecureString> {
+    const encrypted = getEncryptedValue(providerOptions);
+    if (encrypted) {
+        await decryptObject(encrypted, secret, context);
+        return { encrypted };
     }
 
-    return await decryptObject(providerOptions.encrypted, secret) as T;
+    return { encrypted: await encryptObject(providerOptions ?? {}, secret, context) };
 }
 
-async function encryptString(str: string | ISecureString, secret: string) {
+async function encryptString(str: string | ISecureString, secret: string, context: string): Promise<ISecureString> {
     if (!str) {
         return undefined;
     }
 
-    const secureString = str as ISecureString;
-    if (secureString && secureString.encrypted) {
-        return secureString;
+    if (typeof str === "string") {
+        return { encrypted: await encrypt(str, secret, context) };
     }
 
-    return {
-        encrypted: await encrypt(str as string, secret),
-    } as ISecureString;
+    const encrypted = requireEncryptedValue(str);
+    await decrypt(encrypted, secret, context);
+    return { encrypted };
 }
 
-async function decryptString(str: string | ISecureString, secret) {
-    const secureString = str as ISecureString;
-    if (!(secureString && secureString.encrypted)) {
-        return str as string;
+function getEncryptedValue(value: IProviderOptions | ISecureString | string): string | undefined {
+    if (value && typeof value === "object" && typeof value.encrypted === "string") {
+        return value.encrypted;
     }
+}
 
-    return await decrypt(secureString.encrypted, secret) as string;
+function requireEncryptedValue(value: IProviderOptions | ISecureString | string): string {
+    const encrypted = getEncryptedValue(value);
+    if (!encrypted) {
+        throw new Error("Project credentials must be encrypted");
+    }
+    return encrypted;
 }
 
 export async function throttle<T>(max: number, arr: T[], worker: (payload: T) => Promise<any>) {

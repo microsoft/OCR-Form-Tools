@@ -60,7 +60,8 @@ export default class ProjectService implements IProjectService {
         try {
             loadedProject = await decryptProject(project, securityToken);
         } catch (e) {
-            throw new AppError(ErrorCode.ProjectInvalidSecurityToken, "Error decrypting project settings");
+            throw new AppError(
+                ErrorCode.ProjectInvalidSecurityToken, strings.errors.projectInvalidSecurityToken.message);
         }
 
         this.validateLocalProjectName(loadedProject);
@@ -73,6 +74,15 @@ export default class ProjectService implements IProjectService {
 
         // Ensure tags is always initialized to an array.
         return { ...loadedProject, tags: loadedProject.tags || [] };
+    }
+
+    /** Restores a project from the application's own state, which stores decrypted settings. */
+    public async loadCachedProject(project: IProject, securityToken: ISecurityToken): Promise<IProject> {
+        const options = project.sourceConnection.providerOptions;
+        if (options?.encrypted !== undefined || (project.apiKey && typeof project.apiKey === "object")) {
+            return this.load(project, securityToken);
+        }
+        return { ...project, tags: project.tags || [] };
     }
 
     /**

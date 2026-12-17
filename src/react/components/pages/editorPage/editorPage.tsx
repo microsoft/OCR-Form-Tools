@@ -44,13 +44,11 @@ import clone from "rfdc";
 /**
  * Properties for Editor Page
  * @member project - Project being edited
- * @member recentProjects - Array of projects recently viewed/edited
  * @member actions - Project actions
  * @member applicationActions - Application setting actions
  */
 export interface IEditorPageProps extends RouteComponentProps, React.Props<EditorPage> {
     project: IProject;
-    recentProjects: IProject[];
     appSettings: IAppSettings;
     actions: IProjectActions;
     applicationActions: IApplicationActions;
@@ -108,7 +106,6 @@ export interface IEditorPageState {
 
 function mapStateToProps(state: IApplicationState) {
     return {
-        recentProjects: state.recentProjects,
         project: state.currentProject,
         appSettings: state.appSettings,
     };
@@ -178,8 +175,7 @@ export default class EditorPage extends React.Component<IEditorPageProps, IEdito
             await this.loadProjectAssets();
             this.props.appTitleActions.setTitle(this.props.project.name);
         } else if (projectId) {
-            const project = this.props.recentProjects.find((project) => project.id === projectId);
-            await this.props.actions.loadProject(project);
+            const project = await this.props.actions.loadRecentProject(projectId);
             this.props.appTitleActions.setTitle(project.name);
         }
         document.title = strings.editorPage.title + " - " + strings.appName;

@@ -47,7 +47,6 @@ import { getAPIVersion } from "../../../../common/utils";
 import Alert from "../../common/alert/alert";
 
 export interface IModelComposePageProps extends RouteComponentProps, React.Props<ModelComposePage> {
-    recentProjects: IProject[];
     connections: IConnection[];
     appSettings: IAppSettings;
     project: IProject;
@@ -95,7 +94,6 @@ export interface IComposedModelInfo {
 
 function mapStateToProps(state: IApplicationState) {
     return {
-        recentProjects: state.recentProjects,
         connections: state.connections,
         appSettings: state.appSettings,
         project: state.currentProject,
@@ -221,8 +219,7 @@ export default class ModelComposePage extends React.Component<IModelComposePageP
     public async componentDidMount() {
         const projectId = this.props.match.params["projectId"];
         if (projectId) {
-            const project = this.props.recentProjects.find((project) => project.id === projectId);
-            await this.props.actions.loadProject(project);
+            const project = await this.props.actions.loadRecentProject(projectId);
             this.props.appTitleActions.setTitle(project.name);
         }
 

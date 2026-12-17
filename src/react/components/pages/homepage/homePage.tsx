@@ -25,7 +25,7 @@ import {
     ErrorCode, AppError, IAppSettings,
 } from "../../../../models/applicationState";
 import {StorageProviderFactory} from "../../../../providers/storage/storageProviderFactory";
-import {decryptProject, fillTagsColor} from "../../../../common/utils";
+import {fillTagsColor} from "../../../../common/utils";
 import {toast} from "react-toastify";
 import {isElectron} from "../../../../common/hostProcess";
 import ProjectService from "../../../../services/projectService";
@@ -219,9 +219,9 @@ export default class HomePage extends React.Component<IHomePageProps, IHomePageS
         this.cloudFilePickerRef.current.open();
     }
 
-    private loadSelectedProject = async (project: IProject, sharedToken?: {}) => {
+    private loadSelectedProject = async (project: IProject, sharedToken?: {}, cachedConnection?: IConnection) => {
         try {
-            const loadedProject = await this.props.actions.loadProject(project, sharedToken);
+            const loadedProject = await this.props.actions.loadProject(project, sharedToken, cachedConnection);
             if (loadedProject !== null) {
                 this.props.history.push(`/projects/${project.id}/edit`);
             }
@@ -247,12 +247,12 @@ export default class HomePage extends React.Component<IHomePageProps, IHomePageS
         }
 
         // Load project from storage provider to keep the project in latest state
-        const decryptedProject = await decryptProject(project, projectToken);
-        const storageProvider = StorageProviderFactory.createFromConnection(decryptedProject.sourceConnection);
         try {
+            const projectService = new ProjectService();
+            const decryptedProject = await projectService.loadCachedProject(project, projectToken);
+            const storageProvider = StorageProviderFactory.createFromConnection(decryptedProject.sourceConnection);
             let projectStr: string;
             try {
-                const projectService = new ProjectService();
                 if (!(await projectService.isValidProjectConnection(decryptedProject))) {
                     return;
                 }
@@ -267,9 +267,14 @@ export default class HomePage extends React.Component<IHomePageProps, IHomePageS
                     throw err;
                 }
             }
-            const selectedProject = { ...JSON.parse(projectStr), sourceConnection: project.sourceConnection };
-            await this.loadSelectedProject(fillTagsColor(selectedProject));
+            const selectedProject = fillTagsColor(JSON.parse(projectStr));
+            const cachedConnection = selectedProject.id === project.id ? decryptedProject.sourceConnection : undefined;
+            await this.loadSelectedProject(selectedProject, undefined, cachedConnection);
         } catch (err) {
+            if (err instanceof AppError && err.errorCode === ErrorCode.ProjectInvalidSecurityToken) {
+                toast.error(err.message, {autoClose: 5000});
+                return;
+            }
             if (err instanceof AppError && err.errorCode === ErrorCode.BlobContainerIONotFound) {
                 const reason = interpolate(strings.errors.projectNotFound.message, {file: `${project.name}${constants.projectFileExtension}`, container: project.sourceConnection.name});
                 toast.error(reason, {autoClose: false});
