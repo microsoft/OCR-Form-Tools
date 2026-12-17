@@ -1410,7 +1410,12 @@ export default class Canvas extends React.Component<ICanvasProps, ICanvasState> 
 
     private loadPdfFile = async (assetId, url) => {
         try {
-            const pdf = await pdfjsLib.getDocument({ url, cMapUrl, cMapPacked: true }).promise;
+            const pdf = await pdfjsLib.getDocument({
+                url,
+                cMapUrl,
+                cMapPacked: true,
+                isEvalSupported: false,
+            }).promise;
             // Fetch current page
             if (assetId === this.state.currentAsset.asset.id) {
                 await this.loadPdfPage(assetId, pdf, this.state.currentPage);

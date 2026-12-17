@@ -66,7 +66,7 @@ export class PDFAsset extends React.Component<IAssetPreviewProps, IPDFAssetState
         }
         let pdf;
         try {
-            pdf = await pdfjsLib.getDocument(url).promise;
+            pdf = await pdfjsLib.getDocument({ url, isEvalSupported: false }).promise;
             await this.loadPdfPage(pdf, 1);
         }
         catch (err) {

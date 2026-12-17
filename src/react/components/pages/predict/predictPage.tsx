@@ -18,7 +18,6 @@ import React from "react";
 import { connect } from "react-redux";
 import { RouteComponentProps } from "react-router-dom";
 import { bindActionCreators } from "redux";
-import url from "url";
 import { constants } from "../../../../common/constants";
 import { interpolate, strings } from "../../../../common/strings";
 import { getPrimaryGreenTheme, getPrimaryGreyTheme, getPrimaryWhiteTheme, getRightPaneDefaultButtonTheme, } from "../../../../common/themes";
@@ -27,7 +26,7 @@ import { getAPIVersion } from "../../../../common/utils";
 import IApplicationActions, * as applicationActions from "../../../../redux/actions/applicationActions";
 import IAppTitleActions, * as appTitleActions from "../../../../redux/actions/appTitleActions";
 import IProjectActions, * as projectActions from "../../../../redux/actions/projectActions";
-import ServiceHelper from "../../../../services/serviceHelper";
+import { PredictService } from "../../../../services/predictService";
 import { getAppInsights } from '../../../../services/telemetryService';
 import Alert from "../../common/alert/alert";
 import Confirm from "../../common/confirm/confirm";
@@ -710,17 +709,16 @@ export default class PredictPage extends React.Component<IPredictPageProps, IPre
                 });
             })
             .catch((error) => {
-                let alertMessage = "";
-                if (error.response) {
-                    alertMessage = error.response.data;
-                } else if (error.errorCode === ErrorCode.PredictWithoutTrainForbidden) {
+                const responseData = error?.response?.data;
+                const serviceMessage = typeof responseData === "string" ? responseData : responseData?.error?.message;
+                const errorMessage = typeof error === "string" ? error : error?.message;
+                let alertMessage = interpolate(strings.errors.endpointConnectionError.message, { endpoint: "form recognizer backend URL" });
+                if (typeof serviceMessage === "string" && serviceMessage) {
+                    alertMessage = serviceMessage;
+                } else if (error?.errorCode === ErrorCode.PredictWithoutTrainForbidden) {
                     alertMessage = strings.errors.predictWithoutTrainForbidden.message;
-                } else if (error.errorCode === ErrorCode.ModelNotFound) {
-                    alertMessage = error.message;
-                } else if (error.code) {
-                    alertMessage = `${error.message}, code ${error.code}`;
-                } else {
-                    alertMessage = interpolate(strings.errors.endpointConnectionError.message, { endpoint: "form recognizer backend URL" });
+                } else if (typeof errorMessage === "string" && errorMessage) {
+                    alertMessage = error?.code ? `${errorMessage}, code ${error.code}` : errorMessage;
                 }
                 this.setState({
                     shouldShowAlert: true,
@@ -795,44 +793,13 @@ export default class PredictPage extends React.Component<IPredictPageProps, IPre
     }
 
     private async getPrediction(): Promise<any> {
-        const modelID = this.props.project?.recentModelRecords?.[this.state.selectedRecentModelIndex].modelInfo.modelId;
-        if (!modelID) {
-            throw new AppError(
-                ErrorCode.PredictWithoutTrainForbidden,
-                strings.errors.predictWithoutTrainForbidden.message,
-                strings.errors.predictWithoutTrainForbidden.title);
-        }
-        const apiVersion = getAPIVersion(this.props.project?.apiVersion);
-        let endpointURL = url.resolve(
-            this.props.project.apiUriBase,
-            `${interpolate(constants.apiModelsPath, { apiVersion })}/${modelID}/analyze?includeTextDetails=true`,
-        );
-        if (this.state.withPageRange && this.state.pageRangeIsValid) {
-            endpointURL += `&${constants.pages}=${this.state.pageRange}`;
-        }
-        const headers = { "Content-Type": this.state.file ? this.state.file.type : "application/json", "cache-control": "no-cache" };
-        const body = this.state.file ?? { source: this.state.fetchedFileURL };
-        let response;
-        try {
-            response = await ServiceHelper.postWithAutoRetry(
-                endpointURL, body, { headers }, this.props.project.apiKey as string);
-        } catch (err) {
-            if (err.response?.status === 404) {
-                throw new AppError(
-                    ErrorCode.ModelNotFound,
-                    interpolate(strings.errors.modelNotFound.message, { modelID })
-                );
-            } else {
-                ServiceHelper.handleServiceError({ ...err, endpoint: endpointURL });
-            }
-        }
-
-        const operationLocation = response.headers["operation-location"];
-
-        // Make the second REST API call and get the response.
-        return this.poll(() =>
-            ServiceHelper.getWithAutoRetry(
-                operationLocation, { headers }, this.props.project.apiKey as string), 120000, 500);
+        const { project } = this.props;
+        const { file, fetchedFileURL, selectedRecentModelIndex, withPageRange, pageRangeIsValid, pageRange } = this.state;
+        const modelID = project?.recentModelRecords?.[selectedRecentModelIndex]?.modelInfo.modelId;
+        return new PredictService(project).getPrediction(file ?? fetchedFileURL, {
+            modelID,
+            pageRange: withPageRange && pageRangeIsValid ? pageRange : undefined,
+        });
     }
 
     private loadFile = (file: File) => {
@@ -978,40 +945,6 @@ export default class PredictPage extends React.Component<IPredictPageProps, IPre
         this.tableHelper.drawTables(this.state.currentPage);
     }
 
-    /**
-     * Poll function to repeatly check if request succeeded
-     * @param func - function that will be called repeatly
-     * @param timeout - timeout
-     * @param interval - interval
-     */
-    private poll = (func, timeout, interval): Promise<any> => {
-        const endTime = Number(new Date()) + (timeout || 10000);
-        interval = interval || 100;
-
-        const checkSucceeded = (resolve, reject) => {
-            const ajax = func();
-            ajax.then((response) => {
-                if (response.data.status.toLowerCase() === constants.statusCodeSucceeded) {
-                    resolve(response.data);
-                    // prediction response from API
-                } else if (response.data.status.toLowerCase() === constants.statusCodeFailed) {
-                    reject(_.get(
-                        response,
-                        "data.analyzeResult.errors[0]",
-                        "Generic error during prediction"));
-                } else if (Number(new Date()) < endTime) {
-                    // If the request isn't succeeded and the timeout hasn't elapsed, go again
-                    setTimeout(checkSucceeded, interval, resolve, reject);
-                } else {
-                    // Didn't succeeded after too much time, reject
-                    reject("Timed out, please try other file.");
-                }
-            });
-        };
-
-        return new Promise(checkSucceeded);
-    }
-
     private getPredictionsFromAnalyzeResult(analyzeResult: any) {
         const fields = _.get(analyzeResult?.analyzeResult ? analyzeResult?.analyzeResult : analyzeResult, "documentResults[0].fields", {});
         return fields;
@@ -1137,43 +1070,32 @@ export default class PredictPage extends React.Component<IPredictPageProps, IPre
     }
 
     private async getRecentModelFromPredictModelId(): Promise<any> {
-        const modelID = this.props.project.predictModelId;
-        const apiVersion = getAPIVersion(this.props.project?.apiVersion);
-        const endpointURL = url.resolve(
-            this.props.project.apiUriBase,
-            `${interpolate(constants.apiModelsPath, { apiVersion })}/${modelID}`,
-        );
         let response;
         try {
-            response = await axios.get(endpointURL,
-                { headers: { [constants.apiKeyHeader]: this.props.project.apiKey as string } })
-                .catch((err) => {
-                    const status = err.response.status;
-                    if (status === 401) {
-                        this.setState({
-                            couldNotGetRecentModel: true,
-                            shouldShowAlert: true,
-                            alertTitle: "Failed to get recent model",
-                            alertMessage: "Permission denied. Check API key",
-                        });
-                    } else {
-                        this.setState({
-                            couldNotGetRecentModel: true,
-                        });
-                    }
-                })
-        } catch {
-            this.setState({
-                couldNotGetRecentModel: true,
-                shouldShowAlert: true,
-                alertTitle: "Failed to get recent model",
-                alertMessage: "Check network and service URI in project settings",
-            });
+            response = await new PredictService(this.props.project).getConfiguredModel();
+        } catch (err) {
+            if (err?.response?.status === 401) {
+                this.setState({
+                    couldNotGetRecentModel: true,
+                    shouldShowAlert: true,
+                    alertTitle: "Failed to get recent model",
+                    alertMessage: "Permission denied. Check API key",
+                });
+            } else if (err?.response) {
+                this.setState({ couldNotGetRecentModel: true });
+            } else {
+                this.setState({
+                    couldNotGetRecentModel: true,
+                    shouldShowAlert: true,
+                    alertTitle: "Failed to get recent model",
+                    alertMessage: "Check network and service URI in project settings",
+                });
+            }
+            return;
         }
         if (!response) {
             return;
         }
-        response = response["data"];
         return {
             modelInfo: {
                 createdDateTime: response["modelInfo"]["createdDateTime"],

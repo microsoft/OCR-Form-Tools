@@ -228,9 +228,10 @@ export default class HomePage extends React.Component<IHomePageProps, IHomePageS
         } catch (error) {
             if (error instanceof AppError && error.errorCode === ErrorCode.SecurityTokenNotFound) {
                 toast.error(strings.errors.securityTokenNotFound.message, {autoClose: 5000});
-            }
-            if (error instanceof AppError && error.errorCode === ErrorCode.ProjectInvalidSecurityToken) {
+            } else if (error instanceof AppError && error.errorCode === ErrorCode.ProjectInvalidSecurityToken) {
                 toast.error(strings.errors.projectInvalidSecurityToken.message, {autoClose: 5000});
+            } else if (error instanceof Error) {
+                toast.error(error.message, {autoClose: 5000});
             }
         }
     }
@@ -324,6 +325,10 @@ export default class HomePage extends React.Component<IHomePageProps, IHomePageS
 
     private onCloudPickerClick = (content, sharedToken?) => {
         const project = JSON.parse(content);
+        if (project?.sourceConnection?.providerType === "localFileSystemProxy") {
+            toast.error(strings.connections.providers.local.cloudProjectRequiresCloudStorage);
+            return;
+        }
         this.loadSelectedProject(fillTagsColor(project), sharedToken);
     }
 }
