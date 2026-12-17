@@ -124,7 +124,12 @@ export class LoadFileHelper implements ILoadFileHelper {
         return new Promise((resolve, reject) => {
             fileReader.onload = (e: any) => {
                 const typedArray = new Uint8Array(e.target.result);
-                const loadingTask = pdfjsLib.getDocument({data: typedArray, cMapUrl, cMapPacked: true});
+                const loadingTask = pdfjsLib.getDocument({
+                    data: typedArray,
+                    cMapUrl,
+                    cMapPacked: true,
+                    isEvalSupported: false,
+                });
                 loadingTask.promise.then(async (pdf) => {
                     this.currPdf = pdf;
                     resolve(await this.loadPdfPage(1));
