@@ -6,12 +6,12 @@ The Redaction Tool enables you to remove Personally Identifiable Information (PI
 Below is an example of an image before and after redaction.
 ![image-before-after-redaction](./images/DL-before-after-redaction.png)
 
-The OCR.json and labels.json will also be redacted while keeping the semantics of the texts (e.g. length, upper/lower case, character/digit patterns, etc.)
+The OCR.json and labels.json will also be redacted while preserving text length and character patterns.
 ![ocr-before-after-redaction](./images/ocr-before-after-redaction.png)
 ![labels-before-after-redaction](./images/labels-before-after-redaction.png)
 
 ## Language Support
-This tool supports Latin characters redaction only. For any non-Latin document support, please [contact us](mailto:formrecog_contact@microsoft.com?subject=Redaction%20tool%20language%20support).
+The Aa0 policy masks selected text across Unicode scripts. It replaces uppercase and titlecase letters with `A`, other letters and combining marks with `a`, and numbers with `0`.
 
 ## Version
 Redact CLI 0.3.2
@@ -113,6 +113,8 @@ In Azure Form Recognizer, The OCR result for different API version has different
 - v2.0
 - v2.1
 - v3.0
+
+For v2.0 and v2.1, the redacted output omits extracted document fields and key-value pairs because they can contain unredacted copies of OCR text.
 
 For example,
 

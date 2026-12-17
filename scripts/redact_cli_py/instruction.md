@@ -6,7 +6,7 @@ The Redaction Tool is provided by Azure Form Recognizer team to help our custome
 ![process-overview](./images/redaction-tool.png)
 
 ## Language support
-This tool supports Latin characters redaction only. For any non-Latin document support, please [contact us](mailto:formrecog_contact@microsoft.com?subject=Redaction%20tool%20language%20support).
+The [Aa0 policy](README.md#language-support) masks selected text across Unicode scripts.
 
 ## Prerequisites
 - Azure subscription - [Create one for free](https://azure.microsoft.com/free/cognitive-services)
