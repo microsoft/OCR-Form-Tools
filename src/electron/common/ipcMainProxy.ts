@@ -18,11 +18,12 @@ export class IpcMainProxy {
         this.handlers[type] = handler;
     }
 
-    public registerProxy(proxyPrefix: string, provider: any) {
-        Object.getOwnPropertyNames(provider.__proto__).forEach((memberName) => {
-            if (typeof (provider[memberName]) === "function") {
+    public registerProxy<T>(proxyPrefix: string, provider: T, methods: Array<keyof T & string>) {
+        methods.forEach((memberName) => {
+            const method = provider[memberName];
+            if (typeof method === "function") {
                 this.register(`${proxyPrefix}:${memberName}`, (sender: any, eventArgs: any[]) => {
-                    return provider[memberName].apply(provider, eventArgs);
+                    return method.apply(provider, eventArgs);
                 });
             }
         });

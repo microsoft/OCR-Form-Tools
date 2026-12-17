@@ -45,21 +45,16 @@ export class LocalFileSystemProxy implements IStorageProvider, IAssetProvider {
      * @param fileName - Name of file from which to read text
      */
     public readText(fileName: string): Promise<string> {
-        const filePath = [this.options.folderPath, fileName].join("/");
-        return IpcRendererProxy.send(`${PROXY_NAME}:readText`, [filePath]);
+        return IpcRendererProxy.send(`${PROXY_NAME}:readText`, [this.options.folderPath, fileName]);
     }
 
-    public isValidProjectConnection(fileName?: string): Promise<boolean> {
-        let filePath = this.options.folderPath;
-        if (fileName) {
-            filePath = [this.options.folderPath, fileName].join("/");
-        }
-        return IpcRendererProxy.send(`${PROXY_NAME}:isValidProjectConnection`, [filePath]);
+    public isValidProjectConnection(folderName?: string): Promise<boolean> {
+        return IpcRendererProxy.send(`${PROXY_NAME}:isValidProjectConnection`,
+            [this.options.folderPath, folderName || ""]);
     }
 
     public getFileType(fileName: string): Promise<any> {
-        const filePath = [this.options.folderPath, fileName].join("/");
-        return IpcRendererProxy.send(`${PROXY_NAME}:getFileType`, [filePath]);
+        return IpcRendererProxy.send(`${PROXY_NAME}:getFileType`, [this.options.folderPath, fileName]);
     }
 
     /**
@@ -67,8 +62,7 @@ export class LocalFileSystemProxy implements IStorageProvider, IAssetProvider {
      * @param fileName Name of file from which to read buffer
      */
     public readBinary(fileName: string): Promise<Buffer> {
-        const filePath = [this.options.folderPath, fileName].join("/");
-        return IpcRendererProxy.send(`${PROXY_NAME}:readBinary`, [filePath]);
+        return IpcRendererProxy.send(`${PROXY_NAME}:readBinary`, [this.options.folderPath, fileName]);
     }
 
     /**
@@ -76,8 +70,7 @@ export class LocalFileSystemProxy implements IStorageProvider, IAssetProvider {
      * @param fileName Name of file to delete
      */
     public deleteFile(fileName: string): Promise<void> {
-        const filePath = [this.options.folderPath, fileName].join("/");
-        return IpcRendererProxy.send(`${PROXY_NAME}:deleteFile`, [filePath]);
+        return IpcRendererProxy.send(`${PROXY_NAME}:deleteFile`, [this.options.folderPath, fileName]);
     }
 
     /**
@@ -86,8 +79,7 @@ export class LocalFileSystemProxy implements IStorageProvider, IAssetProvider {
      * @param contents Contents to be written
      */
     public writeText(fileName: string, contents: string): Promise<void> {
-        const filePath = [this.options.folderPath, fileName].join("/");
-        return IpcRendererProxy.send(`${PROXY_NAME}:writeText`, [filePath, contents]);
+        return IpcRendererProxy.send(`${PROXY_NAME}:writeText`, [this.options.folderPath, fileName, contents]);
     }
 
     /**
@@ -96,8 +88,7 @@ export class LocalFileSystemProxy implements IStorageProvider, IAssetProvider {
      * @param contents Contents to be written
      */
     public writeBinary(fileName: string, contents: Buffer): Promise<void> {
-        const filePath = [this.options.folderPath, fileName].join("/");
-        return IpcRendererProxy.send(`${PROXY_NAME}:writeBinary`, [filePath, contents]);
+        return IpcRendererProxy.send(`${PROXY_NAME}:writeBinary`, [this.options.folderPath, fileName, contents]);
     }
 
     /**
@@ -106,8 +97,7 @@ export class LocalFileSystemProxy implements IStorageProvider, IAssetProvider {
      * @param ext - NOT CURRENTLY USED IN IMPLEMENTATION.
      */
     public listFiles(folderName?: string, ext?: string): Promise<string[]> {
-        const folderPath = folderName ? [this.options.folderPath, folderName].join("/") : this.options.folderPath;
-        return IpcRendererProxy.send(`${PROXY_NAME}:listFiles`, [folderPath]);
+        return IpcRendererProxy.send(`${PROXY_NAME}:listFiles`, [this.options.folderPath, folderName || ""]);
     }
 
     /**
@@ -115,8 +105,7 @@ export class LocalFileSystemProxy implements IStorageProvider, IAssetProvider {
      * @param fileName Name of target file
      */
     public isFileExists(fileName: string): Promise<boolean> {
-        const filePath = [this.options.folderPath, fileName].join("/");
-        return IpcRendererProxy.send(`${PROXY_NAME}:isFileExists`, [filePath]);
+        return IpcRendererProxy.send(`${PROXY_NAME}:isFileExists`, [this.options.folderPath, fileName]);
     }
 
     /**
@@ -124,8 +113,7 @@ export class LocalFileSystemProxy implements IStorageProvider, IAssetProvider {
      * @param folderName - Directory from which to list directories
      */
     public listContainers(folderName?: string): Promise<string[]> {
-        const folderPath = folderName ? [this.options.folderPath, folderName].join("/") : this.options.folderPath;
-        return IpcRendererProxy.send(`${PROXY_NAME}:listContainers`, [folderPath]);
+        return IpcRendererProxy.send(`${PROXY_NAME}:listContainers`, [this.options.folderPath, folderName || ""]);
     }
 
     /**
@@ -133,8 +121,7 @@ export class LocalFileSystemProxy implements IStorageProvider, IAssetProvider {
      * @param folderName - Name of directory to create
      */
     public createContainer(folderName: string): Promise<void> {
-        const folderPath = [this.options.folderPath, folderName].join("/");
-        return IpcRendererProxy.send(`${PROXY_NAME}:createContainer`, [folderPath]);
+        return IpcRendererProxy.send(`${PROXY_NAME}:createContainer`, [this.options.folderPath, folderName]);
     }
 
     /**
@@ -142,8 +129,7 @@ export class LocalFileSystemProxy implements IStorageProvider, IAssetProvider {
      * @param folderName - Name of directory to delete
      */
     public deleteContainer(folderName: string): Promise<void> {
-        const folderPath = [this.options.folderPath, folderName].join("/");
-        return IpcRendererProxy.send(`${PROXY_NAME}:deleteContainer`, [folderPath]);
+        return IpcRendererProxy.send(`${PROXY_NAME}:deleteContainer`, [this.options.folderPath, folderName]);
     }
 
     /**
@@ -151,10 +137,10 @@ export class LocalFileSystemProxy implements IStorageProvider, IAssetProvider {
      * @param folderName - Directory containing assets
      */
     public getAssets(folderName?: string): Promise<IAsset[]> {
-        return IpcRendererProxy.send(`${PROXY_NAME}:getAssets`, [this.options.folderPath, folderName]);
+        return IpcRendererProxy.send(`${PROXY_NAME}:getAssets`, [this.options.folderPath, folderName || ""]);
     }
 
-    public getAsset(folderPath: string, assetName: string): Promise<IAsset>{
-        return IpcRendererProxy.send(`${PROXY_NAME}:getAsset`, [this.options.folderPath, `${folderPath}/${assetName}`]);
+    public getAsset(folderName: string, assetName: string): Promise<IAsset> {
+        return IpcRendererProxy.send(`${PROXY_NAME}:getAsset`, [this.options.folderPath, folderName || "", assetName]);
     }
 }

@@ -449,6 +449,10 @@ export interface IAppStrings {
                 browse: string,
                 selectFolder: string,
                 chooseFolder: string,
+                confirmFolderAccess: string,
+                allowFolderAccess: string,
+                invalidProjectName: string,
+                cloudProjectRequiresCloudStorage: string,
                 invalidFolderMessage: string,
             },
         }
